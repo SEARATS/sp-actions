@@ -1,0 +1,30 @@
+name: Test shared workflow
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  mod:
+    uses: ./.github/workflows/build-dll-mod.yml
+    with:
+      project: tests/fixture/Example.csproj
+      dll: tests/fixture/bin/Release/net10.0/Example.dll
+      package-name: example
+      sdk: 10.0.x
+  inspect:
+    needs: mod
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.mod.outputs.artifact }}
+          path: stage
+      - name: Verify archive contents and prepare a test digest
+        id: hash
+        run: |
+          test "$(unzip -Z1 stage/example.zip)" = Example.dll
+          sha=$(sha256sum stage/example.zip | cut -d' ' -f1)
+          echo "digests={\"example.zip\":\"sha256:$sha\"}" >> "$GITHUB_OUTPUT"
+      - uses: SEARATS/sp-actions/verify-release@6fdf46e29dcbeb029c1ef46484839969178537bf
+        with:
+          path: stage
+          digests: ${{ steps.hash.outputs.digests }}

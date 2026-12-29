@@ -1,0 +1,31 @@
+name: Check GitHub release
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      pull-back:
+        type: boolean
+        default: false
+      restore:
+        type: boolean
+        default: false
+      rate-limit-fallback:
+        type: string
+        default: fail
+    secrets:
+      vt-key:
+        required: true
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: SEARATS/sp-actions/virus-scan@6fdf46e29dcbeb029c1ef46484839969178537bf
+        with:
+          tag: ${{ inputs.tag }}
+          vt-key: ${{ secrets.vt-key }}
+          rate-limit-fallback: ${{ inputs.rate-limit-fallback }}
+          pull-back: ${{ inputs.pull-back }}
+          restore: ${{ inputs.restore }}
