@@ -1,0 +1,30 @@
+name: Build Sea Power mod
+description: Compile the selected project without deploying or copying game references
+inputs:
+  project:
+    description: Path to a .NET project in the checkout
+    required: true
+  managed:
+    description: Local reference directory on a trusted runner
+    default: ''
+  expected-game-hash:
+    description: SHA-256 of Seapower-Scripts.dll for a pinned game revision
+    default: ''
+  configuration:
+    description: MSBuild configuration
+    default: Release
+outputs:
+  game-hash:
+    description: Verified game revision if local references were provided
+    value: ${{ steps.build.outputs.game-hash }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      shell: pwsh
+      env:
+        MOD_PROJECT: ${{ inputs.project }}
+        MANAGED: ${{ inputs.managed }}
+        EXPECTED: ${{ inputs.expected-game-hash }}
+        CONFIG: ${{ inputs.configuration }}
+      run: '& "$env:GITHUB_ACTION_PATH/build.ps1"'

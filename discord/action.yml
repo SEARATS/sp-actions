@@ -1,0 +1,27 @@
+name: Notify Discord
+description: Post a repository event or published release without checking out caller code
+inputs:
+  webhook:
+    description: Discord webhook
+    required: true
+  kind:
+    description: feed, release or phase
+    default: feed
+  tag:
+    description: Existing release tag for a manual repost
+    default: ''
+  trim-install:
+    description: Keep Keel installation and checksum details on GitHub
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HOOK: ${{ inputs.webhook }}
+        KIND: ${{ inputs.kind }}
+        VERSION: ${{ inputs.tag }}
+        COMPACT: ${{ inputs.trim-install }}
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: python3 -I "$GITHUB_ACTION_PATH/notify.py"

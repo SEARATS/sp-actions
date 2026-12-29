@@ -1,0 +1,46 @@
+name: Scan release packages
+description: Check staged artifacts or a GitHub release and return verified SHA-256 digests.
+inputs:
+  tag:
+    description: Version to check
+    required: true
+  directory:
+    description: Flat staging folder inside the workspace. Omit to check GitHub assets.
+    default: ''
+  vt-key:
+    description: VirusTotal API key
+    required: true
+  token:
+    description: GitHub token for release assets
+    default: ${{ github.token }}
+  pull-back:
+    description: Return an unsafe published release to draft
+    default: 'false'
+  rate-limit-fallback:
+    description: Use clamav after persistent HTTP 429 responses, or fail
+    default: fail
+  restore:
+    description: Republish a previously published draft only after all its assets pass
+    default: 'false'
+outputs:
+  digests:
+    description: Checked file names and SHA-256 digests as JSON
+    value: ${{ steps.scan.outputs.digests }}
+  scanner:
+    description: virustotal or clamav
+    value: ${{ steps.scan.outputs.scanner }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        VT_KEY: ${{ inputs.vt-key }}
+        VERSION: ${{ inputs.tag }}
+        STAGE: ${{ inputs.directory }}
+        ON_LIMIT: ${{ inputs.rate-limit-fallback }}
+        WITHDRAW: ${{ inputs.pull-back }}
+        RESTORE: ${{ inputs.restore }}
+      run: python3 -I "$GITHUB_ACTION_PATH/check.py"

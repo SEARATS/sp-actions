@@ -1,0 +1,12 @@
+name: Prepare .NET
+description: Install the SDK selected by the checked-out project
+inputs:
+  global-json:
+    description: SDK version file
+    default: global.json
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      with:
+        global-json-file: ${{ inputs.global-json }}

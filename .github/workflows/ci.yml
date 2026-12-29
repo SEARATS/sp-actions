@@ -1,0 +1,28 @@
+name: Actions test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests
+      - name: Exercise the full fallback with an offline VirusTotal stub
+        working-directory: virus-scan
+        env:
+          VT_KEY: offline
+          VERSION: v1
+          STAGE: samples
+          ON_LIMIT: clamav
+        run: |
+          mkdir samples
+          echo "test artifact" > samples/example.dll
+          python3 - <<'PY'
+          from unittest.mock import patch
+          import check
+          with patch.object(check.VirusTotal, "request", side_effect=check.Throttled):
+              check.main()
+          PY
