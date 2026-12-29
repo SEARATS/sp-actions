@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
-      - uses: SEARATS/sp-actions/virus-scan@6fdf46e29dcbeb029c1ef46484839969178537bf
+      - uses: SEARATS/sp-actions/virus-scan@510782187c3404ea956148f69e448442e005e5e8
         with:
           tag: ${{ inputs.tag }}
           vt-key: ${{ secrets.vt-key }}

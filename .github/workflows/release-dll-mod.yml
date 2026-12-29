@@ -60,7 +60,7 @@ jobs:
           name: ${{ needs.build.outputs.artifact }}
           path: stage
       - id: scan
-        uses: SEARATS/sp-actions/virus-scan@6fdf46e29dcbeb029c1ef46484839969178537bf
+        uses: SEARATS/sp-actions/virus-scan@510782187c3404ea956148f69e448442e005e5e8
         with:
           tag: ${{ github.ref_name }}
           directory: stage
@@ -78,7 +78,7 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: stage
-      - uses: SEARATS/sp-actions/publish-release@6fdf46e29dcbeb029c1ef46484839969178537bf
+      - uses: SEARATS/sp-actions/publish-release@510782187c3404ea956148f69e448442e005e5e8
         with:
           directory: stage
           digests: ${{ needs.scan.outputs.digests }}

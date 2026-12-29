@@ -48,28 +48,28 @@ jobs:
         with:
           persist-credentials: false
           submodules: ${{ inputs.submodules && 'recursive' || 'false' }}
-      - uses: SEARATS/sp-actions/setup-dotnet@6fdf46e29dcbeb029c1ef46484839969178537bf
+      - uses: SEARATS/sp-actions/setup-dotnet@510782187c3404ea956148f69e448442e005e5e8
         with:
           version: ${{ inputs.sdk }}
       - id: refs
         if: inputs.channel != ''
-        uses: SEARATS/sp-actions/setup-seapower@6fdf46e29dcbeb029c1ef46484839969178537bf
+        uses: SEARATS/sp-actions/setup-seapower@510782187c3404ea956148f69e448442e005e5e8
         with:
           channel: ${{ inputs.channel }}
           expected-game-hash: ${{ inputs.game-hash }}
       - id: build
-        uses: SEARATS/sp-actions/build-mod@6fdf46e29dcbeb029c1ef46484839969178537bf
+        uses: SEARATS/sp-actions/build-mod@510782187c3404ea956148f69e448442e005e5e8
         with:
           project: ${{ inputs.project }}
           managed: ${{ steps.refs.outputs.managed }}
           expected-game-hash: ${{ steps.refs.outputs.game-hash || inputs.game-hash }}
       - if: inputs.tests != ''
-        uses: SEARATS/sp-actions/test-mod@6fdf46e29dcbeb029c1ef46484839969178537bf
+        uses: SEARATS/sp-actions/test-mod@510782187c3404ea956148f69e448442e005e5e8
         with:
           project: ${{ inputs.tests }}
           managed: ${{ steps.refs.outputs.managed }}
       - id: package
-        uses: SEARATS/sp-actions/package-mod@6fdf46e29dcbeb029c1ef46484839969178537bf
+        uses: SEARATS/sp-actions/package-mod@510782187c3404ea956148f69e448442e005e5e8
         with:
           dll: ${{ inputs.dll }}
           name: ${{ inputs.package-name }}
