@@ -109,6 +109,7 @@ class VirusTotal:
         self.deadline = time.monotonic() + 42*60
         self.requests = 0
         self.streak = 0
+        self.results = {}
 
     def request(self, url, body=None, boundary=None):
         headers = {"x-apikey": self.key}
@@ -176,6 +177,7 @@ class VirusTotal:
             if flags & MAJOR or len(flags) >= 3:
                 raise ValueError(f"Blocking detection for {name!r} by {sorted(flags)}")
             if total >= 30:
+                self.results[digest] = (name, len(flags), total)
                 return
             if time.monotonic() >= self.deadline:
                 raise TimeoutError(f"Incomplete report for {name!r}")
@@ -236,7 +238,7 @@ def main():
     withdraw = env.get("WITHDRAW") == "true"
     if (local and (restore or withdraw)) or (restore and withdraw):
         raise ValueError("Invalid release mode")
-    client = VirusTotal(env.pop("VT_KEY"))
+    key = env.pop("VT_KEY")
     snapshot = None
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work) / "packages"
@@ -255,6 +257,7 @@ def main():
                 raise ValueError("Restore requires a previously published draft and a manual run")
             before = {item["name"]: item["digest"] for item in snapshot["assets"]}
         try:
+            client = VirusTotal(key)
             if snapshot:
                 log(f"Downloading {len(before)} assets for {tag}")
                 gh("release", "download", tag, "--dir", str(folder))
@@ -275,6 +278,11 @@ def main():
         log(summary)
         with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
             print(summary, file=out)
+            if client.results:
+                print("\n| File | Flagged / engines |\n|---|---|", file=out)
+                for digest, (name, flagged, total) in sorted(client.results.items()):
+                    safe = re.sub(r"[^a-zA-Z0-9_./+ -]", "_", name)
+                    print(f"| `{safe}` | [{flagged} / {total}](https://www.virustotal.com/gui/file/{digest}) |", file=out)
         with open(env["GITHUB_OUTPUT"], "a") as out:
             print("digests="+json.dumps(before, separators=(",", ":")), file=out)
             print("scanner="+engine, file=out)

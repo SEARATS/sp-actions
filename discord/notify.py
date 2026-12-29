@@ -17,7 +17,10 @@ def payload(event, repo, kind, compact=False):
         title = item["name"] or item["tag_name"]
         body = (item.get("body") or "").strip()
         if compact:
+            checksums = "**Checksums and virus scans**" in body
             body = re.split(r"(?m)^\*\*(?:Install:|Checksums and virus scans)\*\*", body)[0].strip()
+            if checksums:
+                body += "\n\n[Checksums and VirusTotal results](" + item["html_url"] + ")"
         if not body:
             return
         if len(body) > 3900:
