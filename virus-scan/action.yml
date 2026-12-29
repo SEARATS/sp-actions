@@ -19,6 +19,9 @@ inputs:
   rate-limit-fallback:
     description: Use clamav after persistent HTTP 429 responses, or fail
     default: fail
+  inspect-programs:
+    description: Also scan every Windows executable in ZIPs and VSIX packages, including renamed DLLs
+    default: 'false'
   restore:
     description: Republish a previously published draft only after all its assets pass
     default: 'false'
@@ -42,5 +45,6 @@ runs:
         STAGE: ${{ inputs.directory }}
         ON_LIMIT: ${{ inputs.rate-limit-fallback }}
         WITHDRAW: ${{ inputs.pull-back }}
+        INSPECT: ${{ inputs.inspect-programs }}
         RESTORE: ${{ inputs.restore }}
       run: python3 -I "$GITHUB_ACTION_PATH/check.py"

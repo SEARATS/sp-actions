@@ -1,0 +1,22 @@
+name: Verify release bytes
+description: Check one file or an entire directory against the scanner's SHA-256 output.
+inputs:
+  path:
+    description: File or directory in the workspace ({version} expands to the tag without v)
+    required: true
+  digests:
+    description: JSON from the virus-scan action
+    required: true
+outputs:
+  path:
+    description: Verified absolute path
+    value: ${{ steps.verify.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: verify
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.path }}
+        DIGESTS: ${{ inputs.digests }}
+      run: python3 -I "$GITHUB_ACTION_PATH/verify.py"

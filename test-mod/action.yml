@@ -1,0 +1,21 @@
+name: Test mod
+description: Run a .NET test project with deployment disabled
+inputs:
+  project:
+    description: Test project
+    required: true
+  managed:
+    description: Optional path to local game references
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        TEST_PROJECT: ${{ inputs.project }}
+        MANAGED: ${{ inputs.managed }}
+      run: |
+        $project = Get-Item -LiteralPath $env:TEST_PROJECT -ErrorAction Stop
+        $options = @('-p:DeployToGame=false', '-p:Deploy=false')
+        if ($env:MANAGED) { $options += @("-p:GameManaged=$env:MANAGED", "-p:ManagedDir=$env:MANAGED") }
+        dotnet test $project.FullName -c Release @options

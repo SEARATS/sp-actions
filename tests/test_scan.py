@@ -65,6 +65,16 @@ class Policies(unittest.TestCase):
             scan.assert_not_called()
             self.assertEqual(cli.call_count, 1)
 
+    def test_include_renamed_program_and_archive(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, INSPECT="true"):
+            folder = Path(temp)
+            with zipfile.ZipFile(folder / "release.zip", "w") as z:
+                z.writestr("app.dat", b"MZprogram")
+                z.writestr("description", "readme")
+            files = check.manifest(folder)
+            names = {name for path, name in check.targets(folder, files, folder).values()}
+            self.assertEqual(names, {"release.zip", "release.zip/app.dat"})
+
     def test_discord_data(self):
         item = dict(name="release", html_url="https://github.com", draft=False, prerelease=False,
                     body="Highlights\n**Install:**\nInstructions")

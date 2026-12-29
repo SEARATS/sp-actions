@@ -57,16 +57,26 @@ def manifest(folder):
 
 
 def targets(folder, files, extracted):
-    # Only extract executable dependencies of large archives. The output names
+    # Extract executable dependencies of large archives or when requested. The output names
     # never depend on a ZIP path. ClamAV also gets the complete original archive.
     unique = {}
     for name, digest in files.items():
         path = folder / name
         if path.suffix.lower() in {".txt", ".md", ".sha256", ".sha512"}:
             continue
-        if path.suffix.lower() in {".zip", ".vsix"} and path.stat().st_size > 200*MIB:
+        inspect = os.environ.get("INSPECT") == "true"
+        large = path.stat().st_size > 200*MIB
+        if path.suffix.lower() in {".zip", ".vsix"} and (large or inspect):
             with zipfile.ZipFile(path) as archive:
                 binaries = [e for e in archive.infolist() if e.filename.lower().endswith((".exe", ".dll", ".bin"))]
+                if inspect:
+                    if sum(e.file_size for e in archive.infolist()) > 2048*MIB:
+                        raise ValueError("Uncompressed archive exceeds 2 GiB")
+                    for entry in archive.infolist():
+                        if not entry.is_dir() and entry not in binaries:
+                            with archive.open(entry) as data:
+                                if data.read(2) == b"MZ":
+                                    binaries.append(entry)
                 if sum(e.file_size for e in binaries) > 2048*MIB:
                     raise ValueError("Archive program size exceeds 2 GiB")
                 for entry in binaries:
@@ -76,7 +86,7 @@ def targets(folder, files, extracted):
                     with target.open("rb") as stream:
                         key = hashlib.file_digest(stream, "sha256").hexdigest()
                     unique.setdefault(key, (target, name + "/" + entry.filename))
-                if binaries:
+                if binaries and large:
                     continue
         unique.setdefault(digest.removeprefix("sha256:"), (path, name))
     if not unique:
@@ -150,6 +160,7 @@ class VirusTotal:
         self.request(url, data+path.read_bytes()+f"\r\n--{boundary}--\r\n".encode(), boundary)
 
     def inspect(self, digest, path, name):
+        log(f"Checking {name!r} ({path.stat().st_size:,} bytes)")
         sent = False
         while True:
             report = self.request(API+"/files/"+digest)
@@ -187,6 +198,7 @@ def clamav(folder):
 
 
 def scan(client, folder, files, fallback):
+    log("Finding unique scanner targets")
     extra = folder.parent / "programs"
     extra.mkdir()
     todo = targets(folder, files, extra)
@@ -203,6 +215,7 @@ def scan(client, folder, files, fallback):
             except Exception:
                 for pending in tasks:
                     pending.cancel()
+                client.limit.set()
                 raise
     if limited:
         if fallback != "clamav":
@@ -241,8 +254,10 @@ def main():
             if restore and not (snapshot["isDraft"] and snapshot["publishedAt"] and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"):
                 raise ValueError("Restore requires a previously published draft and a manual run")
             before = {item["name"]: item["digest"] for item in snapshot["assets"]}
-            gh("release", "download", tag, "--dir", str(folder))
         try:
+            if snapshot:
+                log(f"Downloading {len(before)} assets for {tag}")
+                gh("release", "download", tag, "--dir", str(folder))
             if manifest(folder) != before:
                 raise ValueError("Asset digests did not match")
             engine = scan(client, folder, before, env.get("ON_LIMIT"))

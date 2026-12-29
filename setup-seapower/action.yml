@@ -1,0 +1,35 @@
+name: Locate Sea Power
+description: Check pre-provisioned game references on a trusted runner without downloading any game files
+inputs:
+  channel:
+    description: Either stable or beta
+    required: true
+  expected-game-hash:
+    description: Optional SHA-256 of Seapower-Scripts.dll
+    default: ''
+outputs:
+  managed:
+    description: Path to the selected Managed folder
+    value: ${{ steps.refs.outputs.managed }}
+  game-hash:
+    description: Actual SHA-256 of Seapower-Scripts.dll
+    value: ${{ steps.refs.outputs.game-hash }}
+runs:
+  using: composite
+  steps:
+    - id: refs
+      shell: pwsh
+      env:
+        CHANNEL: ${{ inputs.channel }}
+        EXPECTED: ${{ inputs.expected-game-hash }}
+      run: |
+        $dir = switch ($env:CHANNEL) {
+          stable { $env:SP_MANAGED_STABLE }
+          beta { $env:SP_MANAGED_BETA }
+          default { throw 'Expected stable or beta' }
+        }
+        if (!$dir) { throw "No local Managed directory configured for $env:CHANNEL" }
+        $dir = (Get-Item -LiteralPath $dir -ErrorAction Stop).FullName
+        $hash = (Get-FileHash -LiteralPath (Join-Path $dir 'Seapower-Scripts.dll') -ErrorAction Stop).Hash.ToLowerInvariant()
+        if ($env:EXPECTED -and $hash -ne $env:EXPECTED) { throw 'Wrong game revision' }
+        "managed=$dir", "game-hash=$hash" | Add-Content -LiteralPath $env:GITHUB_OUTPUT

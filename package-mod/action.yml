@@ -1,0 +1,30 @@
+name: Package mod
+description: Assemble an explicit set of distributable files without including the build directory
+inputs:
+  name:
+    description: ZIP file stem
+    required: true
+  dll:
+    description: Workspace path to the mod DLL
+    required: true
+  assets:
+    description: Additional workspace files, one per line, relative to the archive root
+    default: ''
+  game-hash:
+    description: Optional hexadecimal SHA-256 to write a Keel GameVersions rule
+    default: ''
+outputs:
+  path:
+    description: Path to the ZIP
+    value: ${{ steps.zip.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: zip
+      shell: bash
+      env:
+        MOD_NAME: ${{ inputs.name }}
+        MOD_DLL: ${{ inputs.dll }}
+        ASSETS: ${{ inputs.assets }}
+        GAME_HASH: ${{ inputs.game-hash }}
+      run: python -I "$GITHUB_ACTION_PATH/package.py"
