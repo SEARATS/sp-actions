@@ -14,9 +14,15 @@ on:
       rate-limit-fallback:
         type: string
         default: fail
+      inspect-programs:
+        type: boolean
+        default: true
+      allow-empty:
+        type: boolean
+        default: false
     secrets:
       vt-key:
-        required: true
+        required: false
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -29,3 +35,6 @@ jobs:
           rate-limit-fallback: ${{ inputs.rate-limit-fallback }}
           pull-back: ${{ inputs.pull-back }}
           restore: ${{ inputs.restore }}
+          inspect-programs: ${{ inputs.inspect-programs }}
+          allow-empty: ${{ inputs.allow-empty }}
+          attach: 'true'

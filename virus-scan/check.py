@@ -1,5 +1,6 @@
 """Scan before publication, or recheck an exact GitHub release asset set."""
 import concurrent.futures as futures
+import datetime
 import hashlib
 import json
 import os
@@ -17,8 +18,10 @@ import zipfile
 
 MIB = 1024**2
 API = "https://www.virustotal.com/api/v3"
-MAJOR = set("Microsoft|Kaspersky|BitDefender|ESET-NOD32|Avast|AVG|McAfee|McAfee Scanner|Symantec|Sophos|TrendMicro|Malwarebytes|Avira (no cloud)|F-Secure|GData|Emsisoft|DrWeb|Fortinet|CrowdStrike Falcon|SentinelOne (Static ML)|Google|Panda|Norton|WithSecure".split("|"))
+MAJOR = set("Microsoft|Kaspersky|BitDefender|ESET-NOD32|Avast|AVG|McAfee|McAfee Scanner|Symantec|Sophos|TrendMicro|Malwarebytes|Avira (no cloud)|F-Secure|GData|Emsisoft|DrWeb|Fortinet|CrowdStrike|CrowdStrike Falcon|SentinelOne (Static ML)|Google|Panda|Norton|WithSecure".split("|"))
 START = time.monotonic()
+VERDICT = "virus-scan.json"  # the release asset every other tool reads, so only this script asks VirusTotal
+REUSE_HOURS = 24
 
 
 def log(message):
@@ -33,13 +36,48 @@ def release(tag):
     info = json.loads(gh("release", "view", tag, "--json",
                          "databaseId,isDraft,publishedAt,assets,tagName,targetCommitish",
                          stdout=subprocess.PIPE).stdout)
-    if info["tagName"] != tag or not info["assets"]:
-        raise ValueError("Expected a non-empty release for the requested tag")
+    # The saved verdict is about the other files and may be replaced during a scan.
+    info["assets"] = [item for item in info["assets"] if item["name"] != VERDICT]
+    if info["tagName"] != tag:
+        raise ValueError("Expected a release for the requested tag")
     # Legitimate downloads increment counters while the scan runs.
     for item in info["assets"]:
         item.pop("downloadCount", None)
     info["assets"].sort(key=lambda item: item["name"])
     return info
+
+
+def saved(tag, release_id, files, key, folder):
+    """The verdict attached to the release if it is about exactly these files, else None.
+
+    With a key only a recent VirusTotal verdict uploaded by a workflow counts. Without one the verdict of
+    the maintainer's release tool is all there is."""
+    assets = json.loads(gh("api", f"repos/{os.environ['GH_REPO']}/releases/{release_id}", stdout=subprocess.PIPE).stdout)["assets"]
+    asset = next((item for item in assets if item["name"] == VERDICT), None)
+    if not asset:
+        return None
+    gh("release", "download", tag, "--pattern", VERDICT, "--dir", str(folder))
+    data = json.loads((folder / VERDICT).read_text(encoding="utf-8"))
+    if data.get("schema") != 1 or data.get("tag") != tag or data.get("files") != files:
+        log("The saved verdict is about other files")
+        return None
+    if key:
+        age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(data["checked"])
+        if asset["uploader"]["login"] != "github-actions[bot]" or data["scanner"] != "virustotal" \
+                or age > datetime.timedelta(hours=REUSE_HOURS):
+            return None
+    return data
+
+
+def verdict(tag, engine, files, client):
+    """What the scan found, for other tools. Without a VirusTotal result flagged and engines are null."""
+    programs = []
+    for digest, (_, name) in client.targets.items():
+        _, flagged, total = client.results.get(digest, (name, None, None))
+        programs.append(dict(name=name, sha256=digest, flagged=flagged, engines=total))
+    return dict(schema=1, tag=tag, scanner=engine,
+                checked=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                files=files, programs=sorted(programs, key=lambda item: item["name"]))
 
 
 def manifest(folder):
@@ -75,7 +113,8 @@ def targets(folder, files, extracted):
                     for entry in archive.infolist():
                         if not entry.is_dir() and entry not in binaries:
                             with archive.open(entry) as data:
-                                if data.read(2) == b"MZ":
+                                head = data.read(2)
+                                if head == b"MZ" or (head == b"PK" and entry.filename.lower().endswith(".zip")):
                                     binaries.append(entry)
                 if sum(e.file_size for e in binaries) > 2048*MIB:
                     raise ValueError("Archive program size exceeds 2 GiB")
@@ -110,6 +149,7 @@ class VirusTotal:
         self.requests = 0
         self.streak = 0
         self.results = {}
+        self.targets = {}
 
     def request(self, url, body=None, boundary=None):
         headers = {"x-apikey": self.key}
@@ -177,7 +217,7 @@ class VirusTotal:
             if flags & MAJOR or len(flags) >= 3:
                 raise ValueError(f"Blocking detection for {name!r} by {sorted(flags)}")
             if total >= 30:
-                self.results[digest] = (name, len(flags), total)
+                self.results[digest] = (name, sorted(flags), total)
                 return
             if time.monotonic() >= self.deadline:
                 raise TimeoutError(f"Incomplete report for {name!r}")
@@ -203,7 +243,7 @@ def scan(client, folder, files, fallback):
     log("Finding unique scanner targets")
     extra = folder.parent / "programs"
     extra.mkdir()
-    todo = targets(folder, files, extra)
+    todo = client.targets = targets(folder, files, extra)
     log(f"{len(files)} assets, {len(todo)} unique targets")
     # Join every in-flight request. A rate limit must never mask another failure.
     limited = False
@@ -226,6 +266,13 @@ def scan(client, folder, files, fallback):
         clamav(folder.parent)
         return "clamav"
     return "virustotal"
+
+
+def output(files, found):
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("digests="+json.dumps(files, separators=(",", ":")), file=out)
+        print("scanner="+found["scanner"], file=out)
+        print("verdict="+json.dumps(found, separators=(",", ":")), file=out)
 
 
 def main():
@@ -256,7 +303,24 @@ def main():
             if restore and not (snapshot["isDraft"] and snapshot["publishedAt"] and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"):
                 raise ValueError("Restore requires a previously published draft and a manual run")
             before = {item["name"]: item["digest"] for item in snapshot["assets"]}
+            if not before:
+                if env.get("ALLOW_EMPTY") != "true":
+                    raise ValueError("Expected a release with files")
+                log(f"{tag} has no files, nothing to scan")
+                return
         try:
+            # A manual run always scans again when it can.
+            if snapshot and not restore and (not key or env["GITHUB_EVENT_NAME"] == "release"):
+                found = saved(tag, snapshot["databaseId"], before, key, Path(work))
+                if found:
+                    summary = f"{tag} passed with {found['scanner']} on {found['checked']} · {len(before)} assets · saved verdict"
+                    log(summary)
+                    with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
+                        print(summary, file=out)
+                    output(before, found)
+                    return
+                if not key:
+                    raise ValueError(f"No VT_API_KEY here and no {VERDICT} about these files")
             client = VirusTotal(key)
             if snapshot:
                 log(f"Downloading {len(before)} assets for {tag}")
@@ -272,6 +336,11 @@ def main():
             if withdraw and not snapshot["isDraft"] and release(tag)["databaseId"] == snapshot["databaseId"]:
                 gh("release", "edit", tag, "--draft=true")
             raise
+        found = verdict(tag, engine, before, client)
+        if env.get("ATTACH") == "true" and snapshot:
+            path = Path(work) / VERDICT
+            path.write_text(json.dumps(found, indent=1), encoding="utf-8")
+            gh("release", "upload", tag, str(path), "--clobber")
         if restore:
             gh("release", "edit", tag, "--draft=false")
         summary = f"{tag} passed with {engine} · {len(before)} assets · {client.requests} VirusTotal requests"
@@ -282,10 +351,8 @@ def main():
                 print("\n| File | Flagged / engines |\n|---|---|", file=out)
                 for digest, (name, flagged, total) in sorted(client.results.items()):
                     safe = re.sub(r"[^a-zA-Z0-9_./+ -]", "_", name)
-                    print(f"| `{safe}` | [{flagged} / {total}](https://www.virustotal.com/gui/file/{digest}) |", file=out)
-        with open(env["GITHUB_OUTPUT"], "a") as out:
-            print("digests="+json.dumps(before, separators=(",", ":")), file=out)
-            print("scanner="+engine, file=out)
+                    print(f"| `{safe}` | [{len(flagged)} / {total}](https://www.virustotal.com/gui/file/{digest}) |", file=out)
+        output(before, found)
 
 
 if __name__ == "__main__":

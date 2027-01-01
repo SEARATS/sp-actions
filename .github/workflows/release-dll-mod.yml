@@ -54,6 +54,7 @@ jobs:
     timeout-minutes: 65
     outputs:
       digests: ${{ steps.scan.outputs.digests }}
+      verdict: ${{ steps.scan.outputs.verdict }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -82,3 +83,4 @@ jobs:
         with:
           directory: stage
           digests: ${{ needs.scan.outputs.digests }}
+          verdict: ${{ needs.scan.outputs.verdict }}

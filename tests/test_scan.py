@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 from urllib.error import HTTPError
 import zipfile
@@ -71,9 +72,84 @@ class Policies(unittest.TestCase):
             with zipfile.ZipFile(folder / "release.zip", "w") as z:
                 z.writestr("app.dat", b"MZprogram")
                 z.writestr("description", "readme")
+                z.writestr("inner.zip", b"PKprograms")
             files = check.manifest(folder)
             names = {name for path, name in check.targets(folder, files, folder).values()}
-            self.assertEqual(names, {"release.zip", "release.zip/app.dat"})
+            self.assertEqual(names, {"release.zip", "release.zip/app.dat", "release.zip/inner.zip"})
+
+    def run_release(self, verdict=None, key="", uploader="struckl", event="release", assets=True, **extra):
+        """check.main() on a published one-file release; returns (gh calls, outputs)."""
+        digest = "sha256:" + hashlib.sha256(b"original").hexdigest()
+        listed = [dict(name="a.dll", digest=digest)] if assets else []
+        calls = []
+        outputs = io.StringIO()
+
+        def cli(*args, **kwargs):
+            calls.append(args)
+            if args[:2] == ("release", "view"):
+                info = dict(databaseId=7, isDraft=False, publishedAt="date", tagName="v1", targetCommitish="main", assets=[dict(a) for a in listed])
+                return unittest.mock.Mock(stdout=json.dumps(info))
+            if args[0] == "api":
+                saved = [dict(name=check.VERDICT, uploader=dict(login=uploader))] if verdict else []
+                return unittest.mock.Mock(stdout=json.dumps(dict(assets=saved)))
+            if args[:2] == ("release", "download"):
+                folder = Path(args[-1])
+                if check.VERDICT in args:
+                    (folder / check.VERDICT).write_text(json.dumps(verdict))
+                else:
+                    (folder / "a.dll").write_bytes(b"original")
+            if args[:2] == ("release", "upload"):
+                outputs.write(Path(args[3]).read_text())
+
+        def inspect(client, sha, path, name):
+            client.results[sha] = (name, [], 60)
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(VERSION="v1", VT_KEY=key, GH_REPO="o/r", RESTORE="", STAGE="", WITHDRAW="true", ATTACH="true", GITHUB_EVENT_NAME=event,
+                       GITHUB_OUTPUT=f"{temp}/out", GITHUB_STEP_SUMMARY=f"{temp}/sum", **extra)
+            with patch.dict(os.environ, env), patch.object(check, "gh", side_effect=cli), patch.object(check.VirusTotal, "inspect", inspect):
+                try:
+                    check.main()
+                    error = None
+                except ValueError as exc:
+                    error = str(exc)
+        return calls, outputs.getvalue(), error
+
+    def verdict(self, **changes):
+        now = check.datetime.datetime.now(check.datetime.timezone.utc).isoformat()
+        return dict(dict(schema=1, tag="v1", scanner="virustotal", checked=now, programs=[],
+                         files={"a.dll": "sha256:" + hashlib.sha256(b"original").hexdigest()}), **changes)
+
+    def test_scan_saves_its_verdict(self):
+        calls, saved, error = self.run_release(key="k")
+        self.assertIsNone(error)
+        data = json.loads(saved)
+        self.assertEqual(data["files"], self.verdict()["files"])
+        self.assertEqual([(p["name"], p["flagged"], p["engines"]) for p in data["programs"]], [("a.dll", [], 60)])
+
+    def test_repo_without_key_needs_a_verdict_about_the_same_files(self):
+        calls, saved, error = self.run_release(self.verdict())
+        self.assertIsNone(error)
+        self.assertFalse(any("--draft=true" in call for call in calls))
+        for bad in (None, self.verdict(files={"a.dll": "sha256:other"}), self.verdict(tag="v0")):
+            calls, saved, error = self.run_release(bad)
+            self.assertIn("No VT_API_KEY", error)
+            self.assertIn(("release", "edit", "v1", "--draft=true"), calls)
+
+    def test_with_a_key_only_a_recent_workflow_verdict_is_reused(self):
+        reused = lambda *a, **k: not self.run_release(*a, key="k", **k)[1]
+        bot = "github-actions[bot]"
+        self.assertTrue(reused(self.verdict(), uploader=bot))
+        self.assertFalse(reused(self.verdict(), uploader="someone"))
+        self.assertFalse(reused(self.verdict(scanner="clamav"), uploader=bot))
+        self.assertFalse(reused(self.verdict(checked="2020-01-01T00:00:00+00:00"), uploader=bot))
+        self.assertFalse(reused(self.verdict(), uploader=bot, event="workflow_dispatch"))
+
+    def test_release_without_files(self):
+        self.assertIsNone(self.run_release(assets=False, ALLOW_EMPTY="true")[2])
+        calls, _, error = self.run_release(assets=False, key="k")
+        self.assertIn("with files", error)
+        self.assertNotIn(("release", "edit", "v1", "--draft=true"), calls)
 
     def test_discord_data(self):
         item = dict(name="release", html_url="https://github.com", draft=False, prerelease=False,
