@@ -14,18 +14,27 @@ on:
       rate-limit-fallback:
         type: string
         default: fail
+      inspect-programs:
+        type: boolean
+        default: true
+      allow-empty:
+        type: boolean
+        default: false
     secrets:
       vt-key:
-        required: true
+        required: false
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
-      - uses: SEARATS/sp-actions/virus-scan@510782187c3404ea956148f69e448442e005e5e8
+      - uses: SEARATS/sp-actions/virus-scan@8550b35f170747d94dc17bb4293006cba1c34277
         with:
           tag: ${{ inputs.tag }}
           vt-key: ${{ secrets.vt-key }}
           rate-limit-fallback: ${{ inputs.rate-limit-fallback }}
           pull-back: ${{ inputs.pull-back }}
           restore: ${{ inputs.restore }}
+          inspect-programs: ${{ inputs.inspect-programs }}
+          allow-empty: ${{ inputs.allow-empty }}
+          attach: 'true'

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 
 def verify(root, source, approved):
@@ -29,7 +30,7 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True)
 
 
-def publish(path, approved, tag, sha):
+def publish(path, approved, tag, sha, verdict=""):
     if not path.is_dir() or not re.fullmatch(r"v[0-9][\w.+-]*", tag):
         raise ValueError("Expected a version tag and a complete directory")
     repo = os.environ["GH_REPO"]
@@ -42,7 +43,7 @@ def publish(path, approved, tag, sha):
         info = json.loads(gh("release", "view", tag, "--json", "databaseId,isDraft,assets,tagName,targetCommitish"))
         if not info["isDraft"] or info["tagName"] != tag or info["targetCommitish"] != sha:
             raise ValueError("Expected a draft for this commit")
-        existing = {item["name"]: item["digest"] for item in info["assets"]}
+        existing = {item["name"]: item["digest"] for item in info["assets"] if item["name"] != "virus-scan.json"}
         if not existing.items() <= approved.items():
             raise ValueError("Conflicting assets in draft")
         return info["databaseId"], existing
@@ -57,6 +58,13 @@ def publish(path, approved, tag, sha):
     check_tag()
     if draft() != (release_id, approved):
         raise ValueError("Incomplete or replaced draft")
+    if verdict:
+        if json.loads(verdict)["files"] != approved:
+            raise ValueError("Verdict about other files")
+        with tempfile.TemporaryDirectory() as work:
+            report = Path(work) / "virus-scan.json"
+            report.write_text(verdict, encoding="utf-8")
+            gh("release", "upload", tag, str(report), "--clobber")
     gh("api", "--method", "PATCH", f"repos/{repo}/releases/{release_id}", "-F", "draft=false")
 
 
@@ -71,7 +79,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["publish"]:
         if env["GITHUB_REF"] != "refs/tags/" + ref or env["GITHUB_EVENT_NAME"] != "push":
             raise ValueError("Publication requires a tag push")
-        publish(path, approved, ref, env["GITHUB_SHA"])
+        publish(path, approved, ref, env["GITHUB_SHA"], env.get("VERDICT", ""))
     else:
         with open(env["GITHUB_OUTPUT"], "a") as out:
             print(f"path={path}", file=out)

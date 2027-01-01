@@ -7,6 +7,9 @@ inputs:
   digests:
     description: JSON from the virus-scan action
     required: true
+  verdict:
+    description: JSON verdict from the virus-scan action, attached as virus-scan.json
+    default: ''
   token:
     description: GitHub token with contents write
     default: ${{ github.token }}
@@ -17,6 +20,7 @@ runs:
       env:
         SOURCE: ${{ inputs.directory }}
         DIGESTS: ${{ inputs.digests }}
+        VERDICT: ${{ inputs.verdict }}
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
       run: python3 -I "$GITHUB_ACTION_PATH/../verify-release/verify.py" publish

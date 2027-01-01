@@ -8,8 +8,8 @@ inputs:
     description: Flat staging folder inside the workspace. Omit to check GitHub assets.
     default: ''
   vt-key:
-    description: VirusTotal API key
-    required: true
+    description: VirusTotal API key. Without one only a verdict saved by the release tool is checked
+    default: ''
   token:
     description: GitHub token for release assets
     default: ${{ github.token }}
@@ -25,6 +25,12 @@ inputs:
   restore:
     description: Republish a previously published draft only after all its assets pass
     default: 'false'
+  attach:
+    description: Save the verdict as virus-scan.json on the release (needs contents write)
+    default: 'false'
+  allow-empty:
+    description: Pass a release without files
+    default: 'false'
 outputs:
   digests:
     description: Checked file names and SHA-256 digests as JSON
@@ -32,6 +38,9 @@ outputs:
   scanner:
     description: virustotal or clamav
     value: ${{ steps.scan.outputs.scanner }}
+  verdict:
+    description: The content of virus-scan.json
+    value: ${{ steps.scan.outputs.verdict }}
 runs:
   using: composite
   steps:
@@ -47,4 +56,6 @@ runs:
         WITHDRAW: ${{ inputs.pull-back }}
         INSPECT: ${{ inputs.inspect-programs }}
         RESTORE: ${{ inputs.restore }}
+        ATTACH: ${{ inputs.attach }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
       run: python3 -I "$GITHUB_ACTION_PATH/check.py"
