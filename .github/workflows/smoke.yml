@@ -24,7 +24,7 @@ jobs:
           test "$(unzip -Z1 stage/example.zip)" = Example.dll
           sha=$(sha256sum stage/example.zip | cut -d' ' -f1)
           echo "digests={\"example.zip\":\"sha256:$sha\"}" >> "$GITHUB_OUTPUT"
-      - uses: SEARATS/sp-actions/verify-release@510782187c3404ea956148f69e448442e005e5e8
+      - uses: SEARATS/sp-actions/verify-release@8550b35f170747d94dc17bb4293006cba1c34277
         with:
           path: stage
           digests: ${{ steps.hash.outputs.digests }}
