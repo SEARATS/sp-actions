@@ -17,6 +17,33 @@ import check
 import notify
 
 
+class DiscordDelivery(unittest.TestCase):
+    hook = "https://example.invalid/secret"
+
+    @patch.object(notify.time, "sleep")
+    @patch.object(notify.urllib.request, "urlopen")
+    def test_retry_after(self, post, sleep):
+        busy = HTTPError(self.hook, 429, "busy", {"Retry-After": "1.5"}, None)
+        post.side_effect = [busy, post.return_value]
+        notify.send(self.hook, {"content": "test"})
+        sleep.assert_called_once_with(1.5)
+        self.assertEqual(post.call_count, 2)
+        self.assertIn("SEARATS", post.call_args.args[0].get_header("User-agent"))
+
+    def test_delivery_errors_do_not_leak_secrets_or_replay_ambiguous_sends(self):
+        for error, detail in [
+            (HTTPError(self.hook, 403, self.hook, {}, None), "HTTP 403"),
+            (HTTPError(self.hook, 429, self.hook, {"Retry-After": "900"}, None), "HTTP 429"),
+            (TimeoutError(self.hook), "TimeoutError"),
+        ]:
+            with patch.object(notify.urllib.request, "urlopen", side_effect=error) as post:
+                with self.assertRaises(RuntimeError) as caught:
+                    notify.send(self.hook, {})
+                self.assertEqual(str(caught.exception), f"Discord notification failed ({detail})")
+                self.assertTrue(caught.exception.__suppress_context__)
+                post.assert_called_once()
+
+
 class Policies(unittest.TestCase):
     def test_fallback_requires_persistent_throttling(self):
         client = check.VirusTotal("test")

@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.request
 
 
@@ -45,6 +47,35 @@ def payload(event, repo, kind, compact=False):
     return {"username": "GitHub", "allowed_mentions": {"parse": []}, "embeds": [card]}
 
 
+def send(hook, message):
+    if not hook.startswith("https://"):
+        raise ValueError("Missing HTTPS webhook")
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "SEARATS-sp-actions/1.0 (+https://github.com/SEARATS/sp-actions)",
+    }
+    req = urllib.request.Request(hook, json.dumps(message).encode(), headers)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20):
+                print("Notification sent")
+                return
+        except urllib.error.HTTPError as exc:
+            # Only a rejected, rate-limited request is safe to replay.
+            with exc:
+                try:
+                    wait = float(exc.headers.get("Retry-After", ""))
+                except ValueError:
+                    wait = 0
+                if exc.code != 429 or attempt == 2 or not 0 < wait <= 30:
+                    raise RuntimeError(f"Discord notification failed (HTTP {exc.code})") from None
+            print(f"Discord HTTP 429. Retrying in {wait:g}s (attempt {attempt + 2}/3)", flush=True)
+            time.sleep(wait)
+        except OSError as exc:
+            # Exception messages can contain the secret webhook URL.
+            raise RuntimeError(f"Discord notification failed ({type(exc).__name__})") from None
+
+
 if __name__ == "__main__":
     env = os.environ
     hook = env.pop("HOOK")
@@ -57,11 +88,4 @@ if __name__ == "__main__":
             ["gh", "api", f"repos/{env['GH_REPO']}/releases/tags/{tag}"]))
     message = payload(event, env["GH_REPO"], env["KIND"], env["COMPACT"] == "true")
     if message:
-        if not hook.startswith("https://"):
-            raise ValueError("Missing HTTPS webhook")
-        req = urllib.request.Request(hook, json.dumps(message).encode(), {"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=20):
-                print("Notification sent")
-        except OSError:
-            raise RuntimeError("Discord notification failed") from None
+        send(hook, message)
