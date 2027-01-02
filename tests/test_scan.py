@@ -94,9 +94,9 @@ class Policies(unittest.TestCase):
                 return unittest.mock.Mock(stdout=json.dumps(dict(assets=saved)))
             if args[:2] == ("release", "download"):
                 folder = Path(args[-1])
-                if check.VERDICT in args:
+                if verdict:
                     (folder / check.VERDICT).write_text(json.dumps(verdict))
-                else:
+                if check.VERDICT not in args:
                     (folder / "a.dll").write_bytes(b"original")
             if args[:2] == ("release", "upload"):
                 outputs.write(Path(args[3]).read_text())
@@ -144,6 +144,12 @@ class Policies(unittest.TestCase):
         self.assertFalse(reused(self.verdict(scanner="clamav"), uploader=bot))
         self.assertFalse(reused(self.verdict(checked="2020-01-01T00:00:00+00:00"), uploader=bot))
         self.assertFalse(reused(self.verdict(), uploader=bot, event="workflow_dispatch"))
+
+    def test_a_scanned_release_can_be_scanned_again(self):
+        calls, saved, error = self.run_release(self.verdict(scanner="clamav"), key="k", event="workflow_dispatch")
+        self.assertIsNone(error)
+        data = json.loads(saved)
+        self.assertEqual((data["scanner"], data["files"]), ("virustotal", self.verdict()["files"]))
 
     def test_release_without_files(self):
         self.assertIsNone(self.run_release(assets=False, ALLOW_EMPTY="true")[2])

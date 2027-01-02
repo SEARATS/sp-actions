@@ -325,6 +325,8 @@ def main():
             if snapshot:
                 log(f"Downloading {len(before)} assets for {tag}")
                 gh("release", "download", tag, "--dir", str(folder))
+                # An earlier verdict is on the release too. It is not one of the files it speaks about.
+                (folder / VERDICT).unlink(missing_ok=True)
             if manifest(folder) != before:
                 raise ValueError("Asset digests did not match")
             engine = scan(client, folder, before, env.get("ON_LIMIT"))
