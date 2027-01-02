@@ -20,7 +20,7 @@ permissions:
   contents: write
 jobs:
   scan:
-    uses: SEARATS/sp-actions/.github/workflows/scan-release.yml@v1.1.1
+    uses: SEARATS/sp-actions/.github/workflows/scan-release.yml@v1.1.2
     with:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
       pull-back: ${{ github.event_name == 'release' }}
@@ -29,7 +29,7 @@ jobs:
       vt-key: ${{ secrets.VT_API_KEY }}
 ```
 
-Use a full commit SHA in production. Resolve the annotated version tag with `git ls-remote https://github.com/SEARATS/sp-actions.git 'refs/tags/v1.1.1^{}'`. Use the first column in place of `v1.1.1`. Enable weekly Dependabot updates for the `github-actions` ecosystem and group `SEARATS/sp-actions*` updates.
+Use a full commit SHA in production. Resolve the annotated version tag with `git ls-remote https://github.com/SEARATS/sp-actions.git 'refs/tags/v1.1.2^{}'`. Use the first column in place of `v1.1.2`. Enable weekly Dependabot updates for the `github-actions` ecosystem and group `SEARATS/sp-actions*` updates.
 
 **Only scan packages intended for public distribution.** Unknown files can be uploaded to VirusTotal. Never stage credentials, game assemblies or private builds. The scanner checks SHA-256 first, de-duplicates identical files and requires results from at least 30 engines. A major detection or three detections block the release. For ZIPs and VSIX files over 200 MiB with embedded programs, the scanner checks the individual programs in place of submitting the whole archive. Use `inspect-programs: 'true'` on the action to also inspect embedded programs in smaller archives, including renamed Windows binaries. Text notes and checksum files are included in the manifest but skipped by VirusTotal.
 
@@ -60,14 +60,14 @@ For a custom pipeline, put final files in a flat directory. Run these steps in a
 
 ```yaml
 - id: scan
-  uses: SEARATS/sp-actions/virus-scan@v1.1.1
+  uses: SEARATS/sp-actions/virus-scan@v1.1.2
   with:
     directory: release
     tag: ${{ github.ref_name }}
     vt-key: ${{ secrets.VT_API_KEY }}
     rate-limit-fallback: clamav
 - id: checked
-  uses: SEARATS/sp-actions/verify-release@v1.1.1
+  uses: SEARATS/sp-actions/verify-release@v1.1.2
   with:
     path: release
     digests: ${{ steps.scan.outputs.digests }}
@@ -84,7 +84,7 @@ permissions:
   contents: read
 jobs:
   build:
-    uses: SEARATS/sp-actions/.github/workflows/build-dll-mod.yml@v1.1.1
+    uses: SEARATS/sp-actions/.github/workflows/build-dll-mod.yml@v1.1.2
     with:
       project: src/Example/Example.csproj
       dll: src/Example/bin/Release/net10.0/Example.dll
@@ -123,7 +123,7 @@ The build passes `GameManaged` and `ManagedDir` to MSBuild, disables the standar
 Keep the event filters and webhook secrets in the caller. For opened issues and pull requests, use a dedicated job with `permissions: {}` and no checkout. Never run pull request code in a job that has a webhook secret.
 
 ```yaml
-- uses: SEARATS/sp-actions/discord@v1.1.1
+- uses: SEARATS/sp-actions/discord@v1.1.2
   with:
     kind: feed
     webhook: ${{ secrets.DISCORD_FEED_WEBHOOK }}
